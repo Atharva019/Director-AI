@@ -113,8 +113,6 @@ export interface AnalysisResult {
   recommended_equipment: string[];
   setup_instructions: string[];
   tips: string[];
-  confidence_score: number;
-  model_used: string;
 }
 
 export interface AnalysisSceneRef {

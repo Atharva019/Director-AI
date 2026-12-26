@@ -65,10 +65,10 @@ class Scene(Base):
     # ── Relationships ─────────────────────────────────────────────────────
     project: Mapped["Project"] = relationship("Project", back_populates="scenes")  # noqa: F821
     shots: Mapped[list["Shot"]] = relationship(  # noqa: F821
-        "Shot", back_populates="scene", lazy="selectin", cascade="all, delete-orphan"
+        "Shot", back_populates="scene", cascade="all, delete-orphan"
     )
     analyses: Mapped[list["SceneAnalysis"]] = relationship(  # noqa: F821
-        "SceneAnalysis", back_populates="scene", lazy="selectin"
+        "SceneAnalysis", back_populates="scene"
     )
 
     def __repr__(self) -> str:

@@ -68,39 +68,18 @@ class NimService:
                     response.raise_for_status()
                     return response.json()
             except httpx.HTTPStatusError as exc:
-                err_detail = f"HTTP {exc.response.status_code}: {exc.response.text[:500]}"
-                last_exc = Exception(err_detail)
-                logger.warning(
-                    "NIM attempt %d/%d — HTTP %d: %s",
-                    attempt,
-                    self.MAX_RETRIES,
-                    exc.response.status_code,
-                    exc.response.text[:200],
-                )
-                if attempt < self.MAX_RETRIES:
-                    wait = self.BACKOFF_BASE ** attempt
-                    await asyncio.sleep(wait)
-            except Exception as exc:
+                status = exc.response.status_code
+                if 400 <= status < 500 and status not in (408, 429):
+                    raise RuntimeError(f"NVIDIA NIM request failed (HTTP {status})") from None
+                last_exc = RuntimeError(f"HTTP {status}")
+            except httpx.RequestError as exc:
                 last_exc = exc
-                logger.warning(
-                    "NIM attempt %d/%d — %s: %s",
-                    attempt,
-                    self.MAX_RETRIES,
-                    type(exc).__name__,
-                    exc,
-                )
-                if attempt < self.MAX_RETRIES:
-                    wait = self.BACKOFF_BASE ** attempt
-                    await asyncio.sleep(wait)
 
-        logger.error(
-            "NVIDIA NIM request failed after %d retries. Last error: %s",
-            self.MAX_RETRIES,
-            last_exc,
-        )
-        raise RuntimeError(
-            f"NVIDIA NIM request failed after {self.MAX_RETRIES} retries: {last_exc}"
-        )
+            if attempt < self.MAX_RETRIES:
+                logger.warning("NVIDIA NIM attempt %d failed: %s", attempt, last_exc)
+                await asyncio.sleep(self.BACKOFF_BASE ** attempt)
+
+        raise RuntimeError(f"NVIDIA NIM request failed after {self.MAX_RETRIES} attempts: {last_exc}")
 
     # ── Public API ────────────────────────────────────────────────────────
 

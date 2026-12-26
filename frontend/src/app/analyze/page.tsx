@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, Suspense } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import AuthGuard from "@/components/AuthGuard";
 import Navbar from "@/components/Navbar";
@@ -65,10 +65,11 @@ function AnalyzeContent() {
 
   // Fetch projects for save modal
   useEffect(() => {
+    if (!showSaveModal) return;
     apiGet<Project[]>("/api/v1/projects")
       .then(setProjects)
-      .catch(console.error);
-  }, []);
+      .catch(() => setSaveError("Could not load projects. Reopen to try again."));
+  }, [showSaveModal]);
 
   // Fetch scenes when project selected
   useEffect(() => {
@@ -118,6 +119,7 @@ function AnalyzeContent() {
   };
 
   const handleSaveToProject = () => {
+    setSaveError(null);
     setShowSaveModal(true);
   };
 
@@ -182,14 +184,17 @@ function AnalyzeContent() {
           <UsageMeter resource="analyses" refreshKey={usageKey} />
 
           <ImageUploader
+            preview={previewUrl}
+            fileName={file?.name}
             onFileSelected={setFile}
+            onRemove={handleNewAnalysis}
             disabled={analyzing}
           />
 
           <div className={styles.analyzeActions}>
             <button
               className="btn btn-primary btn-lg"
-              disabled={!file || analyzing}
+              disabled={!file || analyzing || !!analysis}
               onClick={handleAnalyze}
             >
               {analyzing ? (
@@ -232,8 +237,13 @@ function AnalyzeContent() {
         {/* Results */}
         {analysis && !analyzing && (
           <div className={`${styles.resultSection} animate-slide-up`}>
+            {!analysis.image_path && (
+              <p role="status" className="card mb-4">
+                Analysis saved to History. The image could not be saved, so keep your original.
+              </p>
+            )}
             <AnalysisResultComponent
-              result={analysis.analysis_result}
+              analysis={analysis}
               imageUrl={previewUrl ?? undefined}
               onSaveToProject={handleSaveToProject}
               onNewAnalysis={handleNewAnalysis}

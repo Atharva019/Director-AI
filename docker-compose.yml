@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: director_secret
       POSTGRES_DB: director_ai
     ports:
-      - "5432:5432"
+      - "127.0.0.1:55432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:

@@ -22,9 +22,7 @@ async def sync_user(
     """
     Sync the authenticated Firebase user to the database.
 
-    This endpoint is called by the frontend after a successful Firebase
-    sign-in.  The ``get_current_user`` dependency already handles
-    lookup-or-create, so this simply returns the resulting user.
+    Kept for existing clients. Every protected route already syncs the user.
     """
     return current_user
 

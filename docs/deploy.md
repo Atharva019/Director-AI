@@ -92,7 +92,7 @@ a public bucket means the key is the only access control.
 2. Fill in **every** `sync: false` variable in the dashboard before the first
    deploy — the API refuses to boot in production if any of these is missing:
    - `DATABASE_URL` — from step 1
-   - `NVIDIA_NIM_API_KEY` (and `GEMINI_API_KEY` if using the fallback)
+   - `GEMINI_API_KEY`, `GEMINI_ENABLED=true` and `GEMINI_DEFAULT_MODEL=gemini-3.5-flash-lite`. NVIDIA NIM is optional.
    - `FIREBASE_SERVICE_ACCOUNT_JSON` — the entire service-account JSON, one line
    - the six `S3_*` values from step 2
    - `CORS_ORIGINS` — **must be non-empty now, not later.** You pick your Vercel
@@ -137,8 +137,11 @@ the app down. It also means the backend URL is not baked into the client bundle.
 
 ## 5. Close the loop
 
-1. **Firebase console → Authentication → Settings → Authorized domains** → add
-   the Vercel domain. Login fails silently without this.
+1. **Firebase console → Authentication → Sign-in method** → enable Email/Password.
+   Disable Google if the project is dedicated to this app. The API accepts only
+   password sessions. Users with an old Google session can enter their existing
+   email and choose **Set or reset password**. Add the Vercel domain under
+   **Authentication → Settings → Authorized domains**.
 2. **Render → `CORS_ORIGINS`** = the exact Vercel origin
    (`https://your-app.vercel.app`, no trailing slash). Redeploy.
 
@@ -173,7 +176,7 @@ after the colon is the **commit message, not the error** — ignore it. Open
 | `CORS_ORIGINS is empty in production` | `CORS_ORIGINS` unset | Set it to your Vercel origin, no trailing slash |
 | `CORS_ORIGINS contains '*'` | wildcard with credentials enabled | Use exact origins |
 | `Object storage is not fully configured` | one of the four required `S3_*` vars missing | Set `S3_ENDPOINT_URL`, `S3_ACCESS_KEY_ID`, `S3_BUCKET`, `S3_PUBLIC_BASE_URL` |
-| `No AI provider configured` | no `NVIDIA_NIM_API_KEY` and Gemini disabled | Set `NVIDIA_NIM_API_KEY` |
+| `No AI provider configured` | no `NVIDIA_NIM_API_KEY` and Gemini disabled | Enable Gemini and set `GEMINI_API_KEY` |
 | `Firebase credential is configured but failed to load` | malformed `FIREBASE_SERVICE_ACCOUNT_JSON` | Re-paste the whole JSON on one line, no stray newlines |
 | `DATABASE_URL is not configured` | `DATABASE_URL` unset — the default points at localhost | Set the Neon string with `+asyncpg` |
 | `connection to server at "localhost" ... refused` | same, on an older build predating the guard | Set `DATABASE_URL` |
@@ -189,6 +192,8 @@ after the colon is the **commit message, not the error** — ignore it. Open
 | `Failed to fetch` **after login**, on the dashboard, while the proxy itself works (`curl` gets 401) | a backend collection route defined with a trailing slash (`@router.get("/")`). Next strips the slash, FastAPI 307s it back **cross-origin** to the raw Render host, and the browser's follow-up fails CORS | Define collection routes slash-less (`@router.get("")`) and keep `redirect_slashes=False` on the app. Guarded by `test_no_route_ends_in_trailing_slash` |
 | `Failed to fetch` on some operations only | backend asleep (free tier, ~30s cold start) | Retry after the first request wakes it |
 | Login does nothing, no error | Vercel domain not in Firebase authorized domains | Firebase console → Authentication → Settings → Authorized domains |
+| Analysis saved without an image, HTTP 540 in the Render log | For a Supabase endpoint, [540 means the project is paused](https://supabase.com/kb/troubleshooting/http-status-codes) | Match the project to `S3_ENDPOINT_URL`, resume it in Supabase, then test a new upload. Existing reports without an image keep their placeholder. |
+| NVIDIA returns HTTP 410 | The selected model is gone | Choose a supported vision model for `NVIDIA_NIM_DEFAULT_MODEL` or set `GEMINI_ENABLED=true`, `GEMINI_API_KEY` and `GEMINI_DEFAULT_MODEL=gemini-3.5-flash-lite` on Render. Restart after changes. |
 | Analysis works, image is broken | `NEXT_PUBLIC_IMAGE_HOSTNAME` doesn't match `S3_PUBLIC_BASE_URL`'s host | Set it to the hostname only, no scheme or path, then redeploy |
 
 `Failed to fetch` is a network-layer failure — the browser never got a readable

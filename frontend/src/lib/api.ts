@@ -1,4 +1,4 @@
-import { auth, onAuthChange } from "@/lib/firebase";
+import { getFirebaseAuth } from "@/lib/firebase";
 
 function getBaseUrl(): string {
   // In the browser every call is same-origin: `/api/v1/...` is proxied to the
@@ -22,38 +22,9 @@ export const BASE_URL = getBaseUrl();
 async function getAuthToken(): Promise<string | null> {
   if (typeof window === "undefined") return null;
 
-  // 1. If currentUser is already populated, get the token immediately
-  if (auth.currentUser) {
-    return auth.currentUser.getIdToken();
-  }
-
-  // 2. Otherwise, wait for onAuthChange to resolve
-  return new Promise((resolve) => {
-    let resolved = false;
-    let unsubscribe: (() => void) | null = null;
-
-    unsubscribe = onAuthChange((user) => {
-      if (unsubscribe) {
-        unsubscribe();
-      } else {
-        // Safe fallback if the callback runs synchronously before unsubscribe is returned
-        setTimeout(() => unsubscribe?.(), 0);
-      }
-
-      if (!resolved) {
-        resolved = true;
-        resolve(user ? user.getIdToken() : null);
-      }
-    });
-
-    // Timeout fallback (5 seconds) to prevent hanging
-    setTimeout(() => {
-      if (!resolved) {
-        resolved = true;
-        resolve(null);
-      }
-    }, 5000);
-  });
+  const auth = getFirebaseAuth();
+  await auth.authStateReady();
+  return auth.currentUser?.getIdToken() ?? null;
 }
 
 async function getAuthHeaders(): Promise<Record<string, string>> {
@@ -91,7 +62,16 @@ export function isQuotaError(err: unknown): err is QuotaError {
 
 async function handleResponse<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    const body = await res.json().catch(() => ({ detail: res.statusText }));
+    const body = await res.json().catch(() => {
+      // Next returns plain text when its upstream API connection fails.
+      if (res.status >= 500) {
+        const local = typeof window !== "undefined" && ["localhost", "127.0.0.1"].includes(window.location.hostname);
+        throw new Error(local
+          ? "Director AI API unavailable. Check that the backend is running, then refresh."
+          : "Director AI API unavailable. Please try again shortly.");
+      }
+      return { detail: res.statusText };
+    });
 
     // Quota exhaustion is the one error the UI acts on rather than just
     // displays — surface it as its own type so callers can open the upgrade

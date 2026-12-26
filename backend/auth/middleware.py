@@ -9,7 +9,9 @@ from typing import Any, Dict
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
 
 from auth.firebase import verify_id_token
 from db.database import get_db
@@ -48,7 +50,7 @@ async def get_current_user(
 
     # ── Verify with Firebase ──────────────────────────────────────────────
     try:
-        decoded: Dict[str, Any] = verify_id_token(token)
+        decoded: Dict[str, Any] = await run_in_threadpool(verify_id_token, token)
     except RuntimeError:
         # Firebase SDK not initialised (dev mode) – reject all requests.
         raise HTTPException(
@@ -63,11 +65,14 @@ async def get_current_user(
             headers={"WWW-Authenticate": "Bearer"},
         )
 
+    if decoded.get("firebase", {}).get("sign_in_provider") != "password":
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Sign in with email and password.")
+
     firebase_uid: str = decoded["uid"]
 
     # ── Lookup or create user ─────────────────────────────────────────────
-    result = await db.execute(select(User).where(User.firebase_uid == firebase_uid))
-    user = result.scalar_one_or_none()
+    lookup = select(User).where(User.firebase_uid == firebase_uid)
+    user = await db.scalar(lookup)
 
     if user is None:
         user = User(
@@ -77,7 +82,13 @@ async def get_current_user(
             avatar_url=decoded.get("picture"),
         )
         db.add(user)
-        await db.flush()
-        logger.info("Auto-created user %s for firebase_uid=%s", user.id, firebase_uid)
+        try:
+            await db.flush()
+        except IntegrityError:
+            # Parallel first-page requests can race to create the same Firebase UID.
+            await db.rollback()
+            user = await db.scalar(lookup)
+            if user is None:
+                raise
 
     return user

@@ -1,6 +1,6 @@
 """
 Scene analysis orchestrator – validates image, encodes to base64,
-sends to Ollama with a structured cinematography prompt, and parses
+sends to the vision provider with a structured cinematography prompt, and parses
 the response into a typed AnalysisResult dict.
 """
 
@@ -99,7 +99,7 @@ class SceneAnalyzer:
 
         image_b64 = base64.b64encode(image_bytes).decode("utf-8")
 
-        # 3. Send to AI provider (NVIDIA NIM → optional Gemini fallback)
+        # 3. Send to the configured vision provider
         logger.info("Sending image (%d bytes) for AI analysis (model=%s)", len(image_bytes), model or "default")
         response = await self.ai_client.analyze_image(
             image_base64=image_b64,

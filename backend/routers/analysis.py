@@ -2,11 +2,12 @@
 Scene-analysis router – upload an image, run AI analysis, and manage results.
 """
 
+import asyncio
 import logging
 import uuid
 from typing import List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -22,6 +23,8 @@ from services.project_service import ProjectService
 from services import quota_service
 
 logger = logging.getLogger(__name__)
+
+ANALYSIS_TIMEOUT = 90
 
 router = APIRouter(tags=["Analysis"])
 
@@ -43,8 +46,7 @@ async def analyze_image(
     """
     Upload an image and run an AI-powered cinematography analysis.
 
-    The image is validated, saved, then sent to the configured Ollama
-    vision model.  The structured analysis result is persisted and returned.
+    The vision model uses validated image bytes even during a storage outage.
     """
     # 0. Check quota BEFORE spending an upload or an AI call the user isn't
     #    entitled to.
@@ -59,18 +61,23 @@ async def analyze_image(
         logger.error("Storage service error during upload: %s", exc, exc_info=True)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
-            detail=f"Storage service error: {exc}",
+            detail="Could not save the image. Please try again later.",
         )
 
-    # 2. Run the analysis on the bytes we just stored — image_path is now a
-    #    public object-storage URL, not a readable local path.
+    # 2. The model uses the processed bytes independently of the image URL.
     try:
-        result = await _analyzer.analyze(image_bytes)
+        result = await asyncio.wait_for(_analyzer.analyze(image_bytes), timeout=ANALYSIS_TIMEOUT)
+    except asyncio.TimeoutError as exc:
+        logger.warning("Vision analysis timed out after %ss", ANALYSIS_TIMEOUT)
+        raise HTTPException(
+            status.HTTP_504_GATEWAY_TIMEOUT,
+            detail="Scene analysis timed out. Your quota was not used. Please try again.",
+        ) from exc
     except Exception as exc:
         logger.error("AI service error during analysis: %s", exc, exc_info=True)
         raise HTTPException(
             status.HTTP_502_BAD_GATEWAY,
-            detail=f"AI service error: {exc}",
+            detail="The vision service is unavailable. Your quota was not used. Please try again later.",
         )
 
     # 3. Persist the analysis
@@ -94,6 +101,7 @@ async def analyze_image(
 @router.get("/analyses", response_model=List[SceneAnalysisResponse])
 async def list_analyses(
     scene_id: Optional[uuid.UUID] = None,
+    limit: Optional[int] = Query(None, ge=1),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> List[SceneAnalysisResponse]:
@@ -102,7 +110,7 @@ async def list_analyses(
     if scene_id:
         stmt = stmt.where(SceneAnalysis.scene_id == scene_id)
     
-    stmt = stmt.order_by(SceneAnalysis.created_at.desc())
+    stmt = stmt.order_by(SceneAnalysis.created_at.desc()).limit(limit)
     result = await db.execute(stmt)
     analyses = result.scalars().all()
     return [SceneAnalysisResponse.model_validate(a) for a in analyses]

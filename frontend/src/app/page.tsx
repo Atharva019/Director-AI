@@ -3,11 +3,11 @@
 import React, { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/lib/auth-context";
+import { signInWithEmail, signUpWithEmail, resetPassword } from "@/lib/firebase";
 import styles from "./page.module.css";
 
 export default function LandingPage() {
-  const { firebaseUser, loading, signInGoogle, signInEmail, signUpEmail } =
-    useAuth();
+  const { firebaseUser, loading } = useAuth();
   const router = useRouter();
 
   const [isSignUp, setIsSignUp] = useState(false);
@@ -16,26 +16,36 @@ export default function LandingPage() {
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
-  const [showEmailForm, setShowEmailForm] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
 
   // Redirect if already logged in
   useEffect(() => {
-    if (!loading && firebaseUser) {
+    if (firebaseUser && !submitting) {
       router.replace("/dashboard");
     }
-  }, [loading, firebaseUser, router]);
+  }, [submitting, firebaseUser, router]);
 
-  const handleGoogleSignIn = async () => {
+  const handleReset = async () => {
     setError(null);
+    setResetSent(false);
+    if (!email.trim()) {
+      setError("Enter your email address to reset your password.");
+      return;
+    }
+    setSubmitting(true);
     try {
-      await signInGoogle();
-    } catch (err: any) {
-      setError(err.message ?? "Google sign-in failed");
+      await resetPassword(email.trim());
+      setResetSent(true);
+    } catch {
+      setError("Could not request a reset. Check your email address and try again.");
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const handleEmailSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setResetSent(false);
     setError(null);
     setSubmitting(true);
     try {
@@ -44,26 +54,28 @@ export default function LandingPage() {
           setError("Please enter your name");
           return;
         }
-        await signUpEmail(email, password, name);
+        await signUpWithEmail(email.trim(), password, name.trim());
       } else {
-        await signInEmail(email, password);
+        await signInWithEmail(email.trim(), password);
       }
-    } catch (err: any) {
-      setError(err.message ?? "Authentication failed");
+    } catch (err) {
+      const code = err instanceof Error && "code" in err ? err.code : "";
+      if (code === "auth/invalid-credential") setError("Incorrect email or password.");
+      else if (code === "auth/email-already-in-use") setError("Try signing in or resetting your password.");
+      else if (code === "auth/weak-password") setError("Choose a stronger password.");
+      else setError("Authentication failed. Please try again.");
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading) {
+  if (firebaseUser) {
     return (
       <div className="full-center">
         <div className="spinner" />
       </div>
     );
   }
-
-  if (firebaseUser) return null;
 
   return (
     <main className={styles.page}>
@@ -115,110 +127,91 @@ export default function LandingPage() {
               : "Sign in to continue"}
           </p>
 
-          {/* Google button */}
-          <button
-            className={`${styles.googleBtn}`}
-            onClick={handleGoogleSignIn}
+          <form
+            onSubmit={handleEmailSubmit}
+            className={styles.form}
           >
-            <svg className={styles.googleIcon} viewBox="0 0 24 24">
-              <path
-                d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.1z"
-                fill="#4285F4"
+            {isSignUp && (
+              <div className="form-group">
+                <label htmlFor="name" className="form-label">Name</label>
+                <input
+                  id="name"
+                  autoComplete="name"
+                  type="text"
+                  className="input"
+                  placeholder="Your name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                />
+              </div>
+            )}
+            <div className="form-group">
+              <label htmlFor="email" className="form-label">Email</label>
+              <input
+                id="email"
+                autoComplete="email"
+                type="email"
+                className="input"
+                placeholder="you@example.com"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
               />
-              <path
-                d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"
-                fill="#34A853"
+            </div>
+            <div className="form-group">
+              <label htmlFor="password" className="form-label">Password</label>
+              <input
+                id="password"
+                autoComplete={isSignUp ? "new-password" : "current-password"}
+                type="password"
+                className="input"
+                placeholder="••••••••"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                minLength={6}
               />
-              <path
-                d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"
-                fill="#FBBC05"
-              />
-              <path
-                d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"
-                fill="#EA4335"
-              />
-            </svg>
-            Continue with Google
-          </button>
-
-          <div className={styles.divider}>
-            <span>or</span>
-          </div>
-
-          {/* Toggle email form */}
-          {!showEmailForm ? (
+            </div>
             <button
-              className="btn btn-secondary"
+              type="submit"
+              className="btn btn-primary btn-lg"
+              disabled={loading || submitting}
               style={{ width: "100%" }}
-              onClick={() => setShowEmailForm(true)}
             >
-              ✉️ Continue with Email
-            </button>
-          ) : (
-            <form
-              onSubmit={handleEmailSubmit}
-              className={styles.form}
-            >
-              {isSignUp && (
-                <div className="form-group">
-                  <label className="form-label">Name</label>
-                  <input
-                    type="text"
-                    className="input"
-                    placeholder="Your name"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </div>
+              {submitting ? (
+                <div className="spinner spinner-sm" />
+              ) : isSignUp ? (
+                "Create Account"
+              ) : (
+                "Sign In"
               )}
-              <div className="form-group">
-                <label className="form-label">Email</label>
-                <input
-                  type="email"
-                  className="input"
-                  placeholder="you@example.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </div>
-              <div className="form-group">
-                <label className="form-label">Password</label>
-                <input
-                  type="password"
-                  className="input"
-                  placeholder="••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  minLength={6}
-                />
-              </div>
-              <button
-                type="submit"
-                className="btn btn-primary btn-lg"
-                disabled={submitting}
-                style={{ width: "100%" }}
-              >
-                {submitting ? (
-                  <div className="spinner spinner-sm" />
-                ) : isSignUp ? (
-                  "Create Account"
-                ) : (
-                  "Sign In"
-                )}
-              </button>
-            </form>
-          )}
+            </button>
+          </form>
 
-          {error && <p className="form-error mt-3">{error}</p>}
+          {!isSignUp && (
+            <button
+              className={`text-sm mt-3 ${styles.toggleBtn}`}
+              disabled={loading || submitting}
+              onClick={handleReset}
+            >
+              Set or reset password
+            </button>
+          )}
+          {resetSent && (
+            <p role="status" className="text-sm mt-3">
+              If an account exists, check your email for a password reset link.
+            </p>
+          )}
+          {error && <p role="alert" className="form-error mt-3">{error}</p>}
 
           <p className={`text-sm text-center mt-4 ${styles.toggle}`}>
             {isSignUp ? "Already have an account?" : "Don't have an account?"}{" "}
             <button
+              disabled={submitting}
               className={styles.toggleBtn}
               onClick={() => {
                 setIsSignUp((v) => !v);
+                setResetSent(false);
                 setError(null);
               }}
             >

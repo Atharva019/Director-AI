@@ -73,9 +73,9 @@ function HistoryContent() {
             borderColor: "rgba(239, 68, 68, 0.2)",
             background: "rgba(239, 68, 68, 0.06)",
           }}>
-            <p className="form-error">⚠️ {error}</p>
-            <button className="btn btn-ghost btn-sm" onClick={() => setError(null)}>
-              Dismiss
+            <p role="alert" className="form-error">⚠️ {error}</p>
+            <button className="btn btn-ghost btn-sm" onClick={() => window.location.reload()}>
+              Retry
             </button>
           </div>
         )}
@@ -93,7 +93,7 @@ function HistoryContent() {
               </div>
             ))}
           </div>
-        ) : analyses.length === 0 ? (
+        ) : error ? null : analyses.length === 0 ? (
           <div className="empty-state">
             <div className="empty-state-icon">📭</div>
             <h3 className="empty-state-title">No History Yet</h3>
@@ -103,19 +103,19 @@ function HistoryContent() {
           </div>
         ) : (
           <div className={styles.grid}>
-            {analyses.map((a, index) => {
+            {analyses.map((a) => {
               const isExpanded = expandedId === a.id;
               return (
                 <div
                   key={a.id}
                   className={`${styles.card} animate-fade-in-up`}
-                  style={{ animationDelay: `${index * 60}ms` }}
                   onClick={() => toggleExpand(a.id)}
                 >
                   <div className={styles.cardHeader}>
                     <div className={styles.cardIcon}>
                       {a.image_path ? (
                         <img
+                          loading="lazy"
                           src={a.image_path}
                           alt="Analysis thumbnail"
                           className={styles.thumbImg}
@@ -141,10 +141,7 @@ function HistoryContent() {
                   </div>
                   {isExpanded && (
                     <div className={styles.expandedContent} onClick={(e) => e.stopPropagation()}>
-                      <AnalysisResultComponent 
-                        result={a.analysis_result} 
-                        imageUrl={a.image_path || undefined}
-                      />
+                      <AnalysisResultComponent analysis={a} />
                     </div>
                   )}
                 </div>

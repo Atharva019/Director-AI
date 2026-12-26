@@ -19,6 +19,8 @@ services:
         sync: false
       - key: GEMINI_ENABLED
         value: "true"
+      - key: GEMINI_DEFAULT_MODEL
+        value: gemini-3.5-flash-lite
       - key: GEMINI_API_KEY
         sync: false
       - key: FIREBASE_SERVICE_ACCOUNT_JSON

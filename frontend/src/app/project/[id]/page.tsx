@@ -6,7 +6,6 @@ import AuthGuard from "@/components/AuthGuard";
 import Navbar from "@/components/Navbar";
 import SceneCard from "@/components/SceneCard";
 import { apiGet, apiPost, apiDel, apiPut } from "@/lib/api";
-import { generateProjectPdf } from "@/lib/exportPdf";
 import type { Project, Scene, LocationType, TimeOfDay, ProjectStatus, Genre } from "@/types";
 import styles from "./page.module.css";
 
@@ -137,6 +136,7 @@ function ProjectContent() {
     if (!project) return;
     setExportingPdf(true);
     try {
+      const { generateProjectPdf } = await import("@/lib/exportPdf");
       await generateProjectPdf(project, scenes);
     } catch (err: any) {
       setError(err.message || "Failed to generate PDF");

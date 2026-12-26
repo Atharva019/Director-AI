@@ -39,3 +39,15 @@ async def test_list_analyses_only_returns_own(client, db_session, test_user):
     res = await client.get("/api/v1/analyses")
     assert res.status_code == 200
     assert res.json() == []
+
+
+@pytest.mark.asyncio
+async def test_recent_analyses_limit_preserves_full_history(client, db_session, test_user):
+    await client.get("/api/v1/projects")
+    for i in range(3):
+        db_session.add(SceneAnalysis(user_id=test_user.id, image_path=f"/{i}.png"))
+    await db_session.commit()
+    recent = await client.get("/api/v1/analyses?limit=2")
+    assert [a["image_path"] for a in recent.json()] == ["/2.png", "/1.png"]
+    assert len((await client.get("/api/v1/analyses")).json()) == 3
+    assert (await client.get("/api/v1/analyses?limit=0")).status_code == 422

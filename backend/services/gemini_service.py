@@ -21,7 +21,7 @@ class GeminiService:
 
     MAX_RETRIES = 3
     BACKOFF_BASE = 1.5  # seconds
-    GENERATE_TIMEOUT = 60.0  # Gemini can be slower than Groq
+    GENERATE_TIMEOUT = 25.0  # Leave room for retries within the 90s analysis deadline.
 
     def __init__(self) -> None:
         settings = get_settings()
@@ -42,44 +42,37 @@ class GeminiService:
         if not self.api_key:
             raise ValueError("GEMINI_API_KEY is not set in the environment.")
 
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/"
-            f"models/{model}:generateContent"
-        )
-        params = {"key": self.api_key}
-        headers = {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json", "x-goog-api-key": self.api_key}
         last_exc: Optional[Exception] = None
 
         for attempt in range(1, self.MAX_RETRIES + 1):
+            url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             try:
                 async with httpx.AsyncClient(timeout=timeout) as client:
                     response = await client.post(
-                        url, params=params, headers=headers, json=json_body
+                        url, headers=headers, json=json_body
                     )
                     response.raise_for_status()
-                    return response.json()
-            except (
-                httpx.HTTPStatusError,
-                httpx.RequestError,
-                httpx.TimeoutException,
-            ) as exc:
-                err_detail = str(exc)
-                if isinstance(exc, httpx.HTTPStatusError):
-                    err_detail += f" | Response: {exc.response.text}"
-                last_exc = Exception(err_detail)
+                    result = response.json()
+                    result.setdefault("modelVersion", model)
+                    return result
+            except httpx.HTTPStatusError as exc:
+                status = exc.response.status_code
+                if 400 <= status < 500 and status not in (408, 429):
+                    raise RuntimeError(f"Gemini request failed (HTTP {status})") from None
+                last_exc = RuntimeError(f"HTTP {status}")
+                if status == 503 and model in ("gemini-helium", "gemini-3.8-flash"):
+                    model = "gemini-3.5-flash-lite"
+            except httpx.RequestError as exc:
+                last_exc = exc
+                if isinstance(exc, httpx.TimeoutException) and model == "gemini-helium":
+                    model = "gemini-3.5-flash-lite"
 
-                if attempt < self.MAX_RETRIES:
-                    wait = self.BACKOFF_BASE ** attempt
-                    logger.warning(
-                        "Gemini request attempt %d/%d failed: %s – retrying in %.1fs",
-                        attempt, self.MAX_RETRIES, exc, wait,
-                    )
-                    await asyncio.sleep(wait)
+            if attempt < self.MAX_RETRIES:
+                logger.warning("Gemini attempt %d failed: %s. Retrying with %s", attempt, last_exc, model)
+                await asyncio.sleep(self.BACKOFF_BASE ** attempt)
 
-        logger.error("Gemini request failed after %d retries.", self.MAX_RETRIES)
-        raise RuntimeError(
-            f"Gemini request failed after {self.MAX_RETRIES} retries: {last_exc}"
-        )
+        raise RuntimeError(f"Gemini request failed after {self.MAX_RETRIES} attempts: {last_exc}")
 
     # ── Public API ────────────────────────────────────────────────────────
 
@@ -113,17 +106,19 @@ class GeminiService:
                 }
             ],
             "generationConfig": {
-                "temperature": 0.4,
                 "maxOutputTokens": 2048,
                 "responseMimeType": "application/json",
             },
         }
 
+        if model_to_use in ("gemini-helium", "gemini-3.5-flash-lite"):
+            body["generationConfig"]["thinkingConfig"] = {"thinkingLevel": "minimal"}
+
         raw_response = await self._request(model_to_use, body)
 
         try:
             text_content = raw_response["candidates"][0]["content"]["parts"][0]["text"]
-            actual_model = raw_response.get("modelVersion", model_to_use)
+            actual_model = raw_response["modelVersion"]
         except (KeyError, IndexError) as e:
             logger.error("Unexpected Gemini API response structure: %s", raw_response)
             raise ValueError(f"Failed to parse Gemini response: {e}")

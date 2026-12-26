@@ -24,12 +24,12 @@ class Settings(BaseSettings):
     )
 
     # ── Database ──────────────────────────────────────────────────────────
-    DATABASE_URL: str = "postgresql+asyncpg://director:director_secret@localhost:5432/director_ai"
+    DATABASE_URL: str = "postgresql+asyncpg://director:director_secret@127.0.0.1:55432/director_ai"
 
     # ── Redis ─────────────────────────────────────────────────────────────
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    # ── NVIDIA NIM (LLM – primary) ────────────────────────────────────
+    # ── NVIDIA NIM (optional) ────────────────────────────────────
     NVIDIA_NIM_API_KEY: str = ""
     NVIDIA_NIM_DEFAULT_MODEL: str = "meta/llama-3.2-11b-vision-instruct"
     NVIDIA_NIM_API_URL: str = "https://integrate.api.nvidia.com/v1/chat/completions"
@@ -38,10 +38,10 @@ class Settings(BaseSettings):
     GROQ_API_KEY: str = ""
     GROQ_DEFAULT_MODEL: str = "meta/llama-3.2-11b-vision-instruct"
 
-    # ── Gemini (LLM – fallback, disabled by default while testing NIM) ─
+    # ── Gemini (preferred when enabled) ─
     GEMINI_ENABLED: bool = False
     GEMINI_API_KEY: str = ""
-    GEMINI_DEFAULT_MODEL: str = "gemini-3.8-flash"
+    GEMINI_DEFAULT_MODEL: str = "gemini-3.5-flash-lite"
 
     # ── Firebase Auth ─────────────────────────────────────────────────────
     FIREBASE_CREDENTIALS_PATH: str = "./firebase-service-account.json"

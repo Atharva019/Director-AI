@@ -1,7 +1,7 @@
 """
 Multi-provider AI chain with automatic fallback and rate limiting.
 
-Provider priority:  NVIDIA NIM (primary) → Gemini (optional fallback).
+Gemini handles scene analysis first when enabled.
 If the primary is rate-limited or errors out, the next provider is tried
 transparently — the caller never knows the difference.
 """
@@ -35,18 +35,17 @@ class AIProvider:
         settings = get_settings()
         self._providers: List[_ProviderEntry] = []
 
-        # Build provider chain in priority order
-        nim_api_key = settings.NVIDIA_NIM_API_KEY or settings.GROQ_API_KEY
-        if nim_api_key:
-            self._providers.append(("nim", NimService()))
-            model = settings.NVIDIA_NIM_DEFAULT_MODEL or settings.GROQ_DEFAULT_MODEL
-            logger.info("AI provider chain: NVIDIA NIM registered (primary, model=%s)", model)
-
         if settings.GEMINI_ENABLED and settings.GEMINI_API_KEY:
             self._providers.append(("gemini", GeminiService()))
-            logger.info("AI provider chain: Gemini registered (fallback)")
-        elif settings.GEMINI_API_KEY and not settings.GEMINI_ENABLED:
-            logger.info("GEMINI_API_KEY is set but GEMINI_ENABLED=false — Gemini skipped.")
+
+        if settings.NVIDIA_NIM_API_KEY or settings.GROQ_API_KEY:
+            nim = NimService()
+            # The old hosted Llama endpoint returns HTTP 410.
+            retired = nim.default_model == "meta/llama-3.2-11b-vision-instruct" and (
+                nim.api_url == "https://integrate.api.nvidia.com/v1/chat/completions"
+            )
+            if not self._providers or not retired:
+                self._providers.append(("nim", nim))
 
         if not self._providers:
             raise ValueError(
@@ -54,6 +53,9 @@ class AIProvider:
                 "Set NVIDIA_NIM_API_KEY (or GROQ_API_KEY) and/or enable GEMINI_ENABLED."
             )
 
+        logger.info("AI provider chain: %s", " → ".join(
+            f"{name} ({client.default_model})" for name, client in self._providers
+        ))
         self._rate_limiter = RateLimiter()
 
     # ── Public API ────────────────────────────────────────────────────────
@@ -73,6 +75,7 @@ class AIProvider:
         which backend served the request.
         """
         last_error: Optional[Exception] = None
+        requested_provider = "nim" if model and "/" in model else "gemini"
 
         for provider_name, client in self._providers:
             # ── Rate limit check ──────────────────────────────────────
@@ -87,15 +90,10 @@ class AIProvider:
             try:
                 await self._rate_limiter.record_request(provider_name)
 
-                # Don't pass NIM-specific model names to Gemini
-                provider_model = model
-                if provider_name == "gemini" and model and "/" in model:
-                    provider_model = None  # use Gemini's own default
-
                 result = await client.analyze_image(
                     image_base64=image_base64,
                     prompt=prompt,
-                    model=provider_model,
+                    model=model if provider_name == requested_provider else None,
                 )
 
                 # Tag which provider fulfilled the request

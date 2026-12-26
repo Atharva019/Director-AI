@@ -58,3 +58,24 @@ def test_not_configured_in_dev_falls_back_without_raising(monkeypatch):
     firebase_module.initialize_firebase()
 
     assert isinstance(firebase_module._firebase_app, FakeApp)
+
+
+@pytest.mark.asyncio
+async def test_only_password_sessions_can_access_projects(monkeypatch, db_session):
+    from fastapi import HTTPException
+    from fastapi.security import HTTPAuthorizationCredentials
+    from auth import middleware
+
+    claims = {"uid": "uid", "email": "user@example.com", "firebase": {"sign_in_provider": "google.com"}}
+    monkeypatch.setattr(middleware, "verify_id_token", lambda token: claims)
+    credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="token")
+    with pytest.raises(HTTPException) as error:
+        await middleware.get_current_user(credentials, db_session)
+    assert error.value.status_code == 401
+    claims["firebase"]["sign_in_provider"] = "password"
+    user = await middleware.get_current_user(credentials, db_session)
+    assert user.firebase_uid == "uid"
+    db_session.expunge_all()
+    existing = await middleware.get_current_user(credentials, db_session)
+    assert existing.id == user.id
+    assert "analyses" not in vars(existing) and "projects" not in vars(existing)

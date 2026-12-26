@@ -6,7 +6,7 @@ Director AI is a production-ready, cloud-native cinematography companion and sho
 
 ## ✨ Key Features
 
-- **Multi-Provider Vision AI Pipeline**: Reverse-engineers film reference images into precise lighting setups, focal lengths, camera angles, color swatches, and set instructions using **NVIDIA NIM** (`meta/llama-3.2-90b-vision-instruct`) with automatic fallback to **Google Gemini Vision** (`gemini-3.8-flash`).
+- **Multi-Provider Vision AI Pipeline**: Reverse-engineers film reference images into precise lighting setups, focal lengths, camera angles, color swatches, and set instructions using **Gemini 3.5 Flash-Lite**.
 - **Interactive Visual Overlays**:
   - **Composition Grids**: Toggle a Rule-of-Thirds composition overlay on reference stills.
   - **Color Palette Extraction**: Automatically extract dominant HEX color swatches for color grading.
@@ -14,10 +14,10 @@ Director AI is a production-ready, cloud-native cinematography companion and sho
 - **Project & Shot Planning**: Define scenes (interior/exterior, time-of-day, mood) and break them down into granular shot lists (camera motion, lens choice, subject framing).
 - **Scene Analysis Association**: Analyze reference stills standalone or directly link analysis records to specific project scenes.
 - **Call Sheet PDF Exports**: Generate formatted, print-ready production call sheets and shot list PDFs in a single click (powered by client-side jsPDF).
-- **Cloud Object Storage**: Provider-agnostic S3 object storage integration (Cloudflare R2, AWS S3) for zero-data-loss image serving across ephemeral deployments.
+- **Cloud Object Storage**: Reference images use S3-compatible storage. During outages, the report still saves to History and the app warns when the image was not saved.
 - **Tiered Quota & Usage Enforcement**: Database-backed usage metering (Free tier: 5 analyses/month, 2 projects) with interactive upgrade modals and IP-based sliding-window rate limiting.
 - **Pro Waitlist Funnel**: Built-in waitlist tracking for premium tier conversion.
-- **Enterprise Security**: Firebase Auth integration (Google Sign-In, Email/Password), IDOR ownership validation, strict startup environment guards, and CORS/proxy security.
+- **Enterprise Security**: Firebase email and password authentication, IDOR ownership validation, strict startup environment guards, and CORS/proxy security.
 - **Automated Testing**: CI/CD-ready test suites using **Pytest** for backend API/security tests and **Vitest** for frontend component/API tests.
 
 ---
@@ -36,7 +36,7 @@ Director AI is architected as a decoupled, serverless-friendly SaaS application 
                       ▼                           ▼                           ▼
             ┌───────────────────┐       ┌───────────────────┐       ┌───────────────────┐
             │   Neon Postgres   │       │   Cloudflare R2   │       │   AI Providers    │
-            │ (SQLAlchemy+Async)│       │   (boto3 S3 API)  │       │ NVIDIA NIM → Gemini│
+            │ (SQLAlchemy+Async)│       │   (boto3 S3 API)  │       │ Gemini → NIM       │
             └───────────────────┘       └───────────────────┘       └───────────────────┘
 ```
 
@@ -47,7 +47,7 @@ Director AI is architected as a decoupled, serverless-friendly SaaS application 
 ### Frontend
 - **Framework**: Next.js 15 (App Router, React 19, TypeScript)
 - **Styling**: Vanilla CSS Modules (Glassmorphism design system, CSS custom properties)
-- **Authentication**: Firebase Auth (Google OAuth & Email/Password)
+- **Authentication**: Firebase Auth (email and password)
 - **PDF Generation**: jsPDF & jsPDF-AutoTable
 - **Testing**: Vitest, React Testing Library, JSDOM
 
@@ -55,7 +55,7 @@ Director AI is architected as a decoupled, serverless-friendly SaaS application 
 - **Framework**: FastAPI (Python 3.10+, fully async)
 - **Database**: PostgreSQL (Neon serverless / local Docker) via `SQLAlchemy 2` & `asyncpg`
 - **Database Migrations**: Alembic (version-controlled schema migrations)
-- **AI Vision Pipeline**: NVIDIA NIM Vision API (Primary) with Google Gemini Vision API fallback
+- **AI Vision Pipeline**: Gemini 3.5 Flash-Lite with bounded retries on transient errors. NVIDIA NIM remains optional.
 - **Storage**: S3-compatible Object Storage (`boto3` / Cloudflare R2) with local fallback in dev
 - **Auth & Security**: Firebase Admin SDK token verification middleware & IDOR checks
 - **Testing**: Pytest, Pytest-Asyncio, HTTPX, aioSQLite
@@ -76,10 +76,33 @@ Before running the project locally, ensure you have:
 
 ## 🚀 Getting Started
 
+### Restart an existing local setup
+
+The browser uses Next.js to forward `/api/v1` requests to FastAPI on port 8000.
+If Next.js logs `ECONNREFUSED 127.0.0.1:8000`, start the API from the repository
+root and leave it running alongside the frontend. For the local Compose database
+and a Python environment in `backend/.venv`, use
+
+```bash
+docker compose up -d --wait postgres
+cd backend
+.venv/bin/python -m uvicorn main:app --host 127.0.0.1 --port 8000
+```
+
+Compose publishes PostgreSQL on `127.0.0.1:55432` to avoid collisions with a
+system PostgreSQL server on port 5432. For an existing setup, match the host
+and port in `backend/.env` to `docker compose port postgres 5432`. An exported
+`DATABASE_URL` takes precedence over the file. The Docker volume stays unchanged.
+
+If you created `venv` below, use `venv/bin/python` instead. Check
+[`/health`](http://127.0.0.1:8000/health) for `healthy`, then reload the page.
+Opening `/api/v1/projects` directly on the frontend origin without a bearer
+token should return HTTP 401, which confirms the proxy reached the API.
+
 ### 1. Start Infrastructure (Local Dev)
 Launch the PostgreSQL database container from the project root:
 ```bash
-docker-compose up -d
+docker compose up -d --wait postgres
 ```
 
 ### 2. Backend Setup
@@ -94,7 +117,7 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Ensure your `.env` is configured with database credentials, AI provider keys (`NVIDIA_NIM_API_KEY` or `GEMINI_API_KEY`), and Firebase service account path.
+Ensure your `.env` is configured with database credentials, Gemini settings (`GEMINI_ENABLED=true`, `GEMINI_API_KEY`, `GEMINI_DEFAULT_MODEL=gemini-3.5-flash-lite`), and Firebase service account path.
 
 Apply database migrations:
 ```bash
@@ -116,7 +139,7 @@ npm install
 cp .env.local.example .env.local
 ```
 
-Fill out `.env.local` with your Firebase web configuration (`NEXT_PUBLIC_FIREBASE_API_KEY`, etc.).
+Enable Email/Password in Firebase Authentication. Returning users can choose **Set or reset password** with their existing email. Fill out `.env.local` with your Firebase web configuration (`NEXT_PUBLIC_FIREBASE_API_KEY`, etc.).
 
 Start the Next.js development server:
 ```bash

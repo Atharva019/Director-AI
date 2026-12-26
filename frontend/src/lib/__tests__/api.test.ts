@@ -1,11 +1,7 @@
 import { describe, expect, it, vi, beforeEach } from "vitest";
 
 vi.mock("@/lib/firebase", () => ({
-  auth: { currentUser: null },
-  onAuthChange: (cb: (u: null) => void) => {
-    cb(null);
-    return () => {};
-  },
+  getFirebaseAuth: () => ({ currentUser: null, authStateReady: async () => {} }),
 }));
 
 import { apiPost, QuotaError, isQuotaError } from "@/lib/api";

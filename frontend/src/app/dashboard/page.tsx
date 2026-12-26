@@ -30,11 +30,13 @@ const STATUS_OPTIONS: { value: ProjectStatus; label: string }[] = [
 function DashboardContent() {
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
+  const [projectsError, setProjectsError] = useState("");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
   const [genreFilter, setGenreFilter] = useState<string>("all");
 
   const [recentAnalyses, setRecentAnalyses] = useState<SceneAnalysis[]>([]);
+  const [analysesError, setAnalysesError] = useState("");
   const [analysesLoading, setAnalysesLoading] = useState(true);
 
   // ── Edit modal state ──────────────────────────────────────────────────────
@@ -51,16 +53,12 @@ function DashboardContent() {
   useEffect(() => {
     apiGet<Project[]>("/api/v1/projects")
       .then(setProjects)
-      .catch(console.error)
+      .catch((err) => setProjectsError(err.message || "Could not load projects."))
       .finally(() => setLoading(false));
 
-    apiGet<SceneAnalysis[]>("/api/v1/analyses")
-      .then((data) => {
-        // Backend returns items or maybe just array
-        const items = Array.isArray(data) ? data : (data as any).items || [];
-        setRecentAnalyses(items.slice(0, 5));
-      })
-      .catch(console.error)
+    apiGet<SceneAnalysis[]>("/api/v1/analyses?limit=5")
+      .then(setRecentAnalyses)
+      .catch((err) => setAnalysesError(err.message || "Could not load recent analyses."))
       .finally(() => setAnalysesLoading(false));
   }, []);
 
@@ -155,9 +153,11 @@ function DashboardContent() {
             <div className={styles.header}>
               <div>
                 <h2 className={styles.title}>Your Projects</h2>
-                <p className="text-secondary text-sm">
-                  {projects.length} project{projects.length !== 1 ? "s" : ""}
-                </p>
+                {!loading && !projectsError && (
+                  <p className="text-secondary text-sm">
+                    {projects.length} project{projects.length !== 1 ? "s" : ""}
+                  </p>
+                )}
               </div>
               <Link href="/project/new" className="btn btn-primary btn-lg">
                 ✨ New Project
@@ -212,7 +212,8 @@ function DashboardContent() {
             )}
 
             {/* Empty state */}
-            {!loading && filtered.length === 0 && (
+            {projectsError && <p role="alert" className="form-error">{projectsError}</p>}
+            {!loading && !projectsError && filtered.length === 0 && (
               <div className="empty-state animate-fade-in">
                 <div className="empty-state-icon">🎬</div>
                 <h4 className="empty-state-title">
@@ -262,6 +263,8 @@ function DashboardContent() {
                 Array.from({ length: 3 }).map((_, i) => (
                   <div key={i} className={`skeleton ${styles.miniCardSkeleton}`} />
                 ))
+              ) : analysesError ? (
+                <p role="alert" className="form-error">{analysesError}</p>
               ) : recentAnalyses.length === 0 ? (
                 <div className={styles.emptySidebar}>
                   <p className="text-secondary text-sm">No analyses yet.</p>

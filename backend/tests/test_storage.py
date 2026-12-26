@@ -93,3 +93,86 @@ async def test_save_upload_rejects_oversize_file(monkeypatch):
     with pytest.raises(ValueError):
         await svc.save_upload(_png_upload())
     fake_storage.upload_bytes.assert_not_called()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("overloaded", [False, True])
+async def test_paused_storage_still_saves_analysis(client, monkeypatch, overloaded):
+    import httpx
+    from botocore.exceptions import ClientError
+    from routers import analysis
+    from config import get_settings
+    from services.ai_provider import AIProvider
+    from services.gemini_service import GeminiService
+    from services import rate_limiter
+
+    storage = StorageService()
+    storage._client = MagicMock()
+    storage._client.put_object.side_effect = ClientError(
+        {"ResponseMetadata": {"HTTPStatusCode": 540}, "Error": {"Code": "540"}},
+        "PutObject",
+    )
+    monkeypatch.setattr(analysis._image_svc, "_storage", storage)
+    settings = get_settings()
+    monkeypatch.setattr(settings, "NVIDIA_NIM_API_KEY", "test-nim")
+    monkeypatch.setattr(settings, "NVIDIA_NIM_DEFAULT_MODEL", "test/vision")
+    monkeypatch.setattr(settings, "GEMINI_ENABLED", True)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "test-gemini")
+    monkeypatch.setattr(settings, "GEMINI_DEFAULT_MODEL", "gemini-3.5-flash-lite")
+    monkeypatch.setattr(GeminiService, "BACKOFF_BASE", 0)
+    monkeypatch.setattr(rate_limiter, "HAS_REDIS", False)
+    monkeypatch.setattr(analysis._analyzer, "ai_client", AIProvider())
+
+    calls = []
+
+    async def vision_api(self, request):
+        assert request.url.host == "generativelanguage.googleapis.com"
+        calls.append(request.url.path.split("/")[-1].split(":")[0])
+        assert request.headers["x-goog-api-key"] == "test-gemini"
+        assert "test-gemini" not in str(request.url)
+        if overloaded and len(calls) == 1:
+            return httpx.Response(503, request=request)
+        return httpx.Response(200, request=request, json={
+            "candidates": [{"content": {"parts": [{"text": '{"overall_mood":"Tense"}'}]}}],
+        })
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", vision_api)
+    res = await client.post("/api/v1/analyze", files={
+        "file": ("scene.png", _png_upload().file.read(), "image/png"),
+    })
+    assert res.status_code == 201
+    assert calls == (["gemini-3.5-flash-lite"] * (2 if overloaded else 1))
+    assert res.json()["model_used"] == calls[-1]
+    assert res.json()["analysis_result"]["provider_used"] == "gemini"
+    assert res.json()["image_path"] == ""
+    assert res.json()["analysis_result"]["overall_mood"] == "Tense"
+    assert (await client.get("/api/v1/analyses")).json() == [res.json()]
+    assert (await client.get("/api/v1/auth/usage")).json()["analyses"]["used"] == 1
+
+
+@pytest.mark.asyncio
+async def test_corrupt_image_is_rejected_before_storage(client):
+    res = await client.post("/api/v1/analyze", files={
+        "file": ("bad.png", b"not an image", "image/png"),
+    })
+    assert res.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_analysis_deadline_returns_504_without_using_quota(client, monkeypatch):
+    import asyncio
+    from routers import analysis
+
+    async def slow(image_bytes):
+        await asyncio.sleep(1)
+        return {"overall_mood": "late"}
+
+    monkeypatch.setattr(analysis, "ANALYSIS_TIMEOUT", 0.01, raising=False)
+    monkeypatch.setattr(analysis, "_image_svc", _image_service_with_fake_storage(monkeypatch)[0])
+    monkeypatch.setattr(analysis._analyzer, "analyze", slow)
+    res = await client.post("/api/v1/analyze", files={
+        "file": ("scene.png", _png_upload().file.read(), "image/png"),
+    })
+    assert res.status_code == 504
+    assert "timed out" in res.json()["detail"]
+    assert (await client.get("/api/v1/auth/usage")).json()["analyses"]["used"] == 0

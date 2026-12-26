@@ -1,11 +1,11 @@
 "use client";
  
 import React, { useState } from "react";
-import type { AnalysisResult as AnalysisResultType } from "@/types";
+import type { SceneAnalysis } from "@/types";
 import styles from "./AnalysisResult.module.css";
  
 interface Props {
-  result: AnalysisResultType;
+  analysis: SceneAnalysis;
   imageUrl?: string;
   onSaveToProject?: () => void;
   onNewAnalysis?: () => void;
@@ -91,7 +91,8 @@ function ensureArray(val: any): string[] {
   return [String(val)];
 }
  
-export default function AnalysisResult({ result, imageUrl, onSaveToProject, onNewAnalysis }: Props) {
+export default function AnalysisResult({ analysis, imageUrl = analysis.image_path, onSaveToProject, onNewAnalysis }: Props) {
+  const result = analysis.analysis_result;
   const [activeTab, setActiveTab] = useState<Tab>("lighting");
   const [showGrid, setShowGrid] = useState(false);
 
@@ -125,7 +126,7 @@ export default function AnalysisResult({ result, imageUrl, onSaveToProject, onNe
       )}
 
       {/* Confidence */}
-      <ConfidenceBar score={result.confidence_score} />
+      <ConfidenceBar score={analysis.confidence_score} />
  
       {/* Tabs */}
       <div className={styles.tabs}>

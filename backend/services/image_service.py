@@ -1,6 +1,6 @@
 """
 Image upload handling – validates type & size, resizes if needed, and
-uploads to Cloudflare R2, returning the public object URL.
+stores a copy when object storage is available.
 """
 
 import logging
@@ -10,6 +10,7 @@ from typing import Set, Tuple
 
 from fastapi import UploadFile
 from PIL import Image
+from starlette.concurrency import run_in_threadpool
 
 from config import get_settings
 from services.storage_service import get_storage_service
@@ -50,7 +51,7 @@ class ImageService:
         Returns
         -------
         (str, bytes)
-            The public object URL, and the processed image bytes. The bytes
+            The image path (empty during a storage outage) and processed bytes. The bytes
             come back so the analyzer does not have to re-download the object
             we just uploaded — there is no local file to read any more.
 
@@ -77,15 +78,21 @@ class ImageService:
             )
 
         # ── 3. Read bytes and validate size ──────────────────────────────
-        contents = await file.read()
+        contents = await file.read(self.max_bytes + 1)
         if len(contents) > self.max_bytes:
             raise ValueError(
-                f"File size ({len(contents) / 1024 / 1024:.1f} MB) exceeds "
-                f"the {self.max_bytes / 1024 / 1024:.0f} MB limit."
+                f"File size exceeds the {self.max_bytes / 1024 / 1024:.0f} MB limit."
             )
 
-        # ── 4. Open with Pillow, resize if needed ────────────────────────
-        img = Image.open(BytesIO(contents))
+        return await run_in_threadpool(self._process_and_store, contents, ext)
+
+    def _process_and_store(self, contents: bytes, ext: str) -> Tuple[str, bytes]:
+        # Decoding and resizing large stills must not block other requests.
+        try:
+            img = Image.open(BytesIO(contents), formats=["JPEG", "PNG", "WEBP"])
+            img.load()
+        except (Image.DecompressionBombError, OSError, SyntaxError) as exc:
+            raise ValueError("Please upload a valid JPEG, PNG, or WebP image.") from exc
         img = self._ensure_rgb(img)
 
         if max(img.size) > MAX_DIMENSION:
@@ -98,9 +105,7 @@ class ImageService:
         img.save(out, format=fmt, quality=90)
 
         data = out.getvalue()
-        url = self._storage.upload_bytes(
-            data, ext, _CONTENT_TYPES.get(fmt, "image/jpeg")
-        )
+        url = self._storage.upload_bytes(data, ext, _CONTENT_TYPES[fmt])
         return url, data
 
     # ── Internal helpers ──────────────────────────────────────────────────

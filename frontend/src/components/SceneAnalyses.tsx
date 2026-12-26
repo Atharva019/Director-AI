@@ -79,6 +79,7 @@ export default function SceneAnalyses({ sceneId }: Props) {
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
                   {a.image_path ? (
                     <img
+                      loading="lazy"
                       src={a.image_path}
                       alt="Thumbnail"
                       style={{ width: 32, height: 32, borderRadius: "var(--radius-sm)", objectFit: "cover" }}
@@ -106,7 +107,7 @@ export default function SceneAnalyses({ sceneId }: Props) {
               </div>
               {isExpanded && (
                 <div style={{ padding: "var(--sp-4)", borderTop: "1px solid var(--border-subtle)" }}>
-                  <AnalysisResultComponent result={a.analysis_result} imageUrl={a.image_path || undefined} />
+                  <AnalysisResultComponent analysis={a} />
                 </div>
               )}
             </div>

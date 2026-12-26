@@ -11,7 +11,7 @@ frontend/  Next.js 15 (App Router, TS, CSS Modules), React 19
            pages: / (login), /dashboard, /project/[id], /analyze, /history
 backend/   FastAPI (async), SQLAlchemy 2 + asyncpg
            routers: auth, projects, scenes, shots, analysis
-           services: ai_provider (NVIDIA NIM primary → Gemini fallback, Groq legacy),
+           services: ai_provider (Gemini primary, NVIDIA NIM optional),
                      image_service (Pillow compress/resize), scene_analyzer,
                      rate_limiter, project_service
            auth: Firebase Admin token verification middleware
@@ -32,7 +32,7 @@ infra/     docker-compose: PostgreSQL + Redis (local only)
                      ▼                   ▼                   ▼
               ┌────────────┐    ┌───────────────┐    ┌──────────────┐
               │    Neon    │    │ Cloudflare R2 │    │ AI providers │
-              │  Postgres  │    │ (image store) │    │ NIM → Gemini │
+              │  Postgres  │    │ (image store) │    │ Gemini → NIM │
               │   (free)   │    │  (10GB free)  │    │ (free tiers) │
               └────────────┘    └───────────────┘    └──────────────┘
 ```
@@ -44,7 +44,7 @@ infra/     docker-compose: PostgreSQL + Redis (local only)
 | Database | Neon free Postgres | Already on asyncpg/SQLAlchemy; connection-string swap. 0.5GB is plenty |
 | Object storage | Cloudflare R2 (S3 API via boto3) | Free hosts have **ephemeral disks** — local `./uploads` is lost on redeploy. 10GB free, no egress fees |
 | Redis | **Dropped** | Only used for rate limiting. Quotas must live in Postgres anyway (they're billing state, not cache). One less service |
-| AI | Keep NIM primary → Gemini fallback | Already built and free. `ai_provider.py` unchanged |
+| AI | Gemini 3.5 Flash-Lite | Retry on transient errors. |
 | Auth | Keep Firebase Auth | Already built. Spark plan is free |
 
 ## Key changes from current code
@@ -66,11 +66,12 @@ infra/     docker-compose: PostgreSQL + Redis (local only)
 
 ## Data flow: analysis request (target)
 
-1. User uploads reference still → frontend `POST /api/analysis` (Firebase ID token).
+1. User uploads reference still → frontend `POST /api/v1/analyze` (Firebase ID token).
 2. Backend middleware verifies token → quota check against Postgres (free: 5/mo).
-3. `image_service` compresses (Pillow), uploads to R2, returns URL.
-4. `ai_provider` calls NIM; on failure falls back to Gemini; returns structured JSON
-   (lighting, focal length, palette, framing).
+3. `image_service` compresses the image and attempts to store it. Analysis can continue
+   with the image bytes during a storage outage.
+4. `ai_provider` requests structured JSON from Gemini. A supported NVIDIA NIM
+   model can serve as an optional backup.
 5. Analysis row persisted (user, project/scene link, R2 URL, JSON result, share_token).
 6. Frontend renders result + overlays; share page reads the same row publicly by token.
 
@@ -78,5 +79,5 @@ infra/     docker-compose: PostgreSQL + Redis (local only)
 
 - Team workspaces / roles / multi-tenancy — Phase 3, gated on waitlist demand.
 - Payment processing — waitlist first (see `design.md`).
-- Background job queue — analyses run in-request (NIM responds in seconds; fine at this scale).
+- Background job queue — analyses run within the HTTP request.
 - CDN/image optimization beyond R2 — add when traffic exists.

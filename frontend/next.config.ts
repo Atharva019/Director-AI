@@ -10,6 +10,10 @@ const API_ORIGIN = process.env.API_PROXY_ORIGIN ?? "http://127.0.0.1:8000";
 const IMAGE_HOSTNAME = process.env.NEXT_PUBLIC_IMAGE_HOSTNAME;
 
 const nextConfig: NextConfig = {
+  // A local dev server and a production preview must not overwrite each other's chunks.
+  distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
+  // Keep the proxy open through image storage and the API's 90s vision deadline.
+  experimental: { proxyTimeout: 150_000 },
   async rewrites() {
     return [
       {

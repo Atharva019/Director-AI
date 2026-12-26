@@ -16,6 +16,7 @@ from functools import lru_cache
 
 import boto3
 from botocore.config import Config
+from botocore.exceptions import ClientError, ConnectionError, ReadTimeoutError
 
 from config import get_settings
 
@@ -32,7 +33,7 @@ def build_object_key(ext: str) -> str:
 
 
 class StorageService:
-    """Uploads image bytes to an S3-compatible bucket and returns a public URL."""
+    """Uploads image bytes to an S3-compatible bucket and returns a public URL or an empty path during outages."""
 
     def __init__(self) -> None:
         settings = get_settings()
@@ -56,6 +57,9 @@ class StorageService:
                 aws_secret_access_key=self._secret_key,
                 config=Config(
                     signature_version="s3v4",
+                    connect_timeout=3,
+                    read_timeout=10,
+                    retries={"total_max_attempts": 2},
                     s3={"addressing_style": "path"},
                 ),
                 region_name=self._region,
@@ -68,16 +72,16 @@ class StorageService:
             self._get_client().put_object(
                 Bucket=self._bucket, Key=key, Body=data, ContentType=content_type
             )
-        except Exception as exc:
-            err_msg = str(exc)
-            if hasattr(exc, "response") and isinstance(exc.response, dict):
-                err_code = exc.response.get("Error", {}).get("Code", "")
-                err_detail = exc.response.get("Error", {}).get("Message", "")
-                status_code = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", "")
-                parts = [p for p in [f"HTTP {status_code}" if status_code else "", err_code, err_detail or str(exc)] if p]
-                err_msg = " | ".join(parts)
-            logger.error("Failed to upload object %s to bucket %s: %s", key, self._bucket, err_msg)
-            raise RuntimeError(f"Storage upload failed for bucket '{self._bucket}': {err_msg}") from exc
+        except ClientError as exc:
+            status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode", 0)
+            if not 500 <= status < 600:
+                raise
+            # An empty path tells history to show the placeholder and keeps the analysis usable.
+            logger.warning("Image storage unavailable (HTTP %s, bucket %s)", status, self._bucket)
+            return ""
+        except (ConnectionError, ReadTimeoutError):
+            logger.warning("Could not reach image storage for bucket %s", self._bucket)
+            return ""
         logger.info("Uploaded object to storage: %s", key)
         return f"{self._public_base_url}/{key}"
 

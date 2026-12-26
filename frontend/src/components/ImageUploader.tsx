@@ -4,6 +4,9 @@ import React, { useRef, useState, useCallback } from "react";
 import styles from "./ImageUploader.module.css";
 
 interface Props {
+  preview: string | null;
+  fileName?: string;
+  onRemove: () => void;
   onFileSelected: (file: File) => void;
   disabled?: boolean;
 }
@@ -11,10 +14,8 @@ interface Props {
 const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
 const MAX_SIZE = 10 * 1024 * 1024; // 10 MB
 
-export default function ImageUploader({ onFileSelected, disabled }: Props) {
+export default function ImageUploader({ preview, fileName, onRemove, onFileSelected, disabled }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [fileName, setFileName] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,9 +30,6 @@ export default function ImageUploader({ onFileSelected, disabled }: Props) {
         setError("File is too large. Maximum size is 10 MB.");
         return;
       }
-      setFileName(file.name);
-      const url = URL.createObjectURL(file);
-      setPreview(url);
       onFileSelected(file);
     },
     [onFileSelected]
@@ -50,13 +48,6 @@ export default function ImageUploader({ onFileSelected, disabled }: Props) {
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) handleFile(file);
-  };
-
-  const handleRemove = () => {
-    setPreview(null);
-    setFileName(null);
-    setError(null);
-    if (inputRef.current) inputRef.current.value = "";
   };
 
   return (
@@ -98,7 +89,8 @@ export default function ImageUploader({ onFileSelected, disabled }: Props) {
             <span className={`text-sm ${styles.fileName}`}>{fileName}</span>
             <button
               className="btn btn-ghost btn-sm"
-              onClick={handleRemove}
+              disabled={disabled}
+              onClick={onRemove}
             >
               ✕ Remove
             </button>

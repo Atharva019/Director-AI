@@ -6,13 +6,12 @@ import { useAuth } from "@/lib/auth-context";
 import styles from "./Navbar.module.css";
 
 export default function Navbar() {
-  const { user, firebaseUser, signOut } = useAuth();
+  const { firebaseUser, signOut } = useAuth();
   const [menuOpen, setMenuOpen] = useState(false);
 
   const displayName =
-    user?.display_name ?? firebaseUser?.displayName ?? "User";
-  const avatarUrl =
-    user?.avatar_url ?? firebaseUser?.photoURL ?? null;
+    firebaseUser?.displayName || firebaseUser?.email?.split("@")[0] || "User";
+  const avatarUrl = firebaseUser?.photoURL;
 
   return (
     <nav className={styles.nav}>

@@ -123,42 +123,17 @@ async def lifespan(app: FastAPI):
                 await conn.run_sync(Base.metadata.create_all)
             logger.info("Database tables ensured (create_all, non-production).")
         except Exception as exc:
-            logger.error("Database connection failed for host %r: %s", settings.database_host, exc)
             raise RuntimeError(
                 f"Database connection failed for host {settings.database_host!r}: {exc}. "
-                "If you are deploying to Render, please set the following environment variables in the Render Dashboard (Environment tab):\n"
-                "  1. DATABASE_URL = <your pooled Neon connection string (e.g. postgresql+asyncpg://...neon.tech/...)>\n"
-                "  2. APP_ENV = production"
+                "Check backend/.env DATABASE_URL. For local Docker, run "
+                "‘docker compose up -d --wait postgres’ and confirm the address "
+                "with ‘docker compose port postgres 5432’."
             ) from exc
     else:
         logger.info("Production: schema managed by Alembic, skipping create_all.")
 
     # 2. Initialize Firebase Admin SDK
     initialize_firebase()
-
-    # 3. Verify AI provider configuration
-    providers = []
-    nim_api_key = settings.NVIDIA_NIM_API_KEY or settings.GROQ_API_KEY
-    if nim_api_key:
-        model = settings.NVIDIA_NIM_DEFAULT_MODEL or settings.GROQ_DEFAULT_MODEL
-        providers.append(f"NVIDIA NIM (model={model})")
-    else:
-        logger.info("NVIDIA NIM API key not set — primary provider disabled.")
-
-    if settings.GEMINI_ENABLED and settings.GEMINI_API_KEY:
-        providers.append(f"Gemini (model={settings.GEMINI_DEFAULT_MODEL})")
-    elif settings.GEMINI_API_KEY:
-        logger.info("GEMINI_ENABLED=false — Gemini fallback disabled.")
-    else:
-        logger.info("GEMINI_API_KEY not set — Gemini fallback disabled.")
-
-    if providers:
-        logger.info("AI provider chain: %s", " → ".join(providers))
-    else:
-        logger.warning(
-            "No AI provider configured! Set NVIDIA_NIM_API_KEY and/or enable GEMINI_ENABLED. "
-            "Image analysis will fail."
-        )
 
     yield  # ← application runs here
 

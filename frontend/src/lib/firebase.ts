@@ -1,8 +1,9 @@
-import { initializeApp, getApps, getApp, type FirebaseApp } from "firebase/app";
+import { initializeApp, getApps, getApp } from "firebase/app";
 import {
-  getAuth,
-  GoogleAuthProvider,
-  signInWithPopup,
+  initializeAuth,
+  indexedDBLocalPersistence,
+  browserLocalPersistence,
+  sendPasswordResetEmail,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
@@ -22,57 +23,21 @@ const firebaseConfig = {
   appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID ?? "",
 };
 
-// ─── Lazy initialization ────────────────────────────────────────────────────
-// Firebase is only initialized at runtime in the browser to avoid crashes
-// during Next.js static page generation when env vars aren't set.
+// Initialize only in the browser. Email sign-in needs no popup or redirect resolver.
+let auth: Auth | undefined;
 
-let _app: FirebaseApp | null = null;
-let _auth: Auth | null = null;
-
-function getFirebaseApp(): FirebaseApp {
-  if (!_app) {
-    _app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+export function getFirebaseAuth(): Auth {
+  if (!auth) {
+    const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+    auth = initializeAuth(app, {
+      persistence: [indexedDBLocalPersistence, browserLocalPersistence],
+    });
   }
-  return _app;
+  return auth;
 }
 
-function getFirebaseAuth(): Auth {
-  if (!_auth) {
-    _auth = getAuth(getFirebaseApp());
-  }
-  return _auth;
-}
-
-// Proxy object so existing `auth.currentUser` references keep working
-export const auth: Auth = new Proxy({} as Auth, {
-  get(_target, prop) {
-    if (typeof window === "undefined") {
-      // During SSR, return safe defaults
-      if (prop === "currentUser") return null;
-      if (prop === "onAuthStateChanged") return () => () => {};
-      return undefined;
-    }
-    const realAuth = getFirebaseAuth();
-    const value = (realAuth as unknown as Record<string | symbol, unknown>)[prop];
-    return typeof value === "function" ? value.bind(realAuth) : value;
-  },
-});
-
-export const app = new Proxy({} as FirebaseApp, {
-  get(_target, prop) {
-    if (typeof window === "undefined") return undefined;
-    const realApp = getFirebaseApp();
-    const value = (realApp as unknown as Record<string | symbol, unknown>)[prop];
-    return typeof value === "function" ? value.bind(realApp) : value;
-  },
-});
-
-// ─── Auth helpers ───────────────────────────────────────────────────────────
-
-const googleProvider = new GoogleAuthProvider();
-
-export async function signInWithGoogle() {
-  return signInWithPopup(getFirebaseAuth(), googleProvider);
+export function resetPassword(email: string) {
+  return sendPasswordResetEmail(getFirebaseAuth(), email);
 }
 
 export async function signInWithEmail(email: string, password: string) {
@@ -94,10 +59,16 @@ export async function signOutUser() {
 }
 
 export function onAuthChange(callback: (user: User | null) => void): Unsubscribe {
-  if (typeof window === "undefined") {
-    // SSR: no-op, call back with null immediately
-    callback(null);
-    return () => {};
-  }
-  return onAuthStateChanged(getFirebaseAuth(), callback);
+  const auth = getFirebaseAuth();
+  return onAuthStateChanged(auth, async (user) => {
+    if (!user) return callback(null);
+    // A browser may still have a session from the retired sign-in method.
+    const token = await user.getIdTokenResult().catch(() => null);
+    if (user !== auth.currentUser) return;
+    if (token && token.signInProvider !== "password") {
+      await signOut(auth);
+      return;
+    }
+    callback(token ? user : null);
+  });
 }
