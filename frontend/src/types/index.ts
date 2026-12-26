@@ -96,6 +96,8 @@ export interface Shot {
 // ─── Analysis ───────────────────────────────────────────────────────────────
 export interface AnalysisResult {
   lighting_setup: string;
+  lights?: { label: string; angle: number }[];
+  thumbnail?: string;
   color_temperature: string;
   lighting_style: string;
   lighting_ratio: string;

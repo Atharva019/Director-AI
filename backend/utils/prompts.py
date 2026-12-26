@@ -12,6 +12,7 @@ SCENE_ANALYSIS_PROMPT: str = """Expert cinematographer: analyze this film still.
 
 {
   "lighting_setup": "<key/fill/back/rim positions, motivated or artificial, grip terminology>",
+  "lights": [{"label": "<actual inferred source>", "angle": 45}],
   "color_temperature": "<Kelvin estimate, gels/filtration>",
   "lighting_style": "<high-key/low-key/chiaroscuro/noir/naturalistic/etc>",
   "lighting_ratio": "<key:fill ratio e.g. '4:1 dramatic'>",
@@ -32,4 +33,4 @@ SCENE_ANALYSIS_PROMPT: str = """Expert cinematographer: analyze this film still.
   "confidence_score": 0.85
 }
 
-Rules: Use professional cinematography terms. Be specific ('85mm at f/2' not 'telephoto'). confidence_score 0.0–1.0. No text outside the JSON object."""
+Rules: lights lists only inferred sources, angle in degrees around subject (0 camera side, 90 camera-right, 180 behind, 270 camera-left); omit uncertain sources. Use professional cinematography terms. Be specific ('85mm at f/2' not 'telephoto'). confidence_score 0.0–1.0. No text outside the JSON object."""

@@ -3,6 +3,10 @@ Scene-analysis router – upload an image, run AI analysis, and manage results.
 """
 
 import asyncio
+import base64
+from io import BytesIO
+from PIL import Image
+from starlette.concurrency import run_in_threadpool
 import logging
 import uuid
 from typing import List, Optional
@@ -31,6 +35,14 @@ router = APIRouter(tags=["Analysis"])
 _image_svc = ImageService()
 _analyzer = SceneAnalyzer()
 _project_svc = ProjectService()
+
+
+def _thumbnail(image_bytes: bytes) -> str:
+    with Image.open(BytesIO(image_bytes)) as image:
+        image.thumbnail((320, 320))
+        buffer = BytesIO()
+        image.convert("RGB").save(buffer, format="JPEG", quality=75)
+    return "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode("ascii")
 
 
 @router.post(
@@ -79,6 +91,8 @@ async def analyze_image(
             status.HTTP_502_BAD_GATEWAY,
             detail="The vision service is unavailable. Your quota was not used. Please try again later.",
         )
+
+    result["thumbnail"] = await run_in_threadpool(_thumbnail, image_bytes)
 
     # 3. Persist the analysis
     confidence = result.pop("confidence_score", 0.0)

@@ -281,9 +281,9 @@ function DashboardContent() {
                       className={styles.miniCard}
                     >
                       <div className={styles.miniCardThumb}>
-                        {analysis.image_path ? (
+                        {(analysis.analysis_result.thumbnail || analysis.image_path) ? (
                           <img
-                            src={analysis.image_path}
+                            src={analysis.analysis_result.thumbnail || analysis.image_path}
                             alt="Analysis thumbnail"
                             className={styles.thumbImg}
                           />

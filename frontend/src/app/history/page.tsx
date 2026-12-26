@@ -113,10 +113,10 @@ function HistoryContent() {
                 >
                   <div className={styles.cardHeader}>
                     <div className={styles.cardIcon}>
-                      {a.image_path ? (
+                      {(a.analysis_result.thumbnail || a.image_path) ? (
                         <img
                           loading="lazy"
-                          src={a.image_path}
+                          src={a.analysis_result.thumbnail || a.image_path}
                           alt="Analysis thumbnail"
                           className={styles.thumbImg}
                         />

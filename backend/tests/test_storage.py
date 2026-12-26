@@ -145,6 +145,7 @@ async def test_paused_storage_still_saves_analysis(client, monkeypatch, overload
     assert res.json()["model_used"] == calls[-1]
     assert res.json()["analysis_result"]["provider_used"] == "gemini"
     assert res.json()["image_path"] == ""
+    assert res.json()["analysis_result"]["thumbnail"].startswith("data:image/jpeg;base64,")
     assert res.json()["analysis_result"]["overall_mood"] == "Tense"
     assert (await client.get("/api/v1/analyses")).json() == [res.json()]
     assert (await client.get("/api/v1/auth/usage")).json()["analyses"]["used"] == 1

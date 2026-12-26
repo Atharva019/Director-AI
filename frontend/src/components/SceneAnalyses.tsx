@@ -77,10 +77,10 @@ export default function SceneAnalyses({ sceneId }: Props) {
                 onClick={() => setExpandedId(isExpanded ? null : a.id)}
               >
                 <div style={{ display: "flex", alignItems: "center", gap: "var(--sp-3)" }}>
-                  {a.image_path ? (
+                  {(a.analysis_result.thumbnail || a.image_path) ? (
                     <img
                       loading="lazy"
-                      src={a.image_path}
+                      src={a.analysis_result.thumbnail || a.image_path}
                       alt="Thumbnail"
                       style={{ width: 32, height: 32, borderRadius: "var(--radius-sm)", objectFit: "cover" }}
                     />

@@ -11,6 +11,7 @@ from typing import List, Optional, Sequence
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.orm import joinedload
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from models.project import Project
@@ -59,7 +60,6 @@ class ProjectService:
         project = Project(user_id=user.id, **kwargs)
         db.add(project)
         await db.flush()
-        await db.refresh(project)
         return project
 
     @staticmethod
@@ -71,7 +71,6 @@ class ProjectService:
             if value is not None:
                 setattr(project, key, value)
         await db.flush()
-        await db.refresh(project)
         return project
 
     @staticmethod
@@ -111,7 +110,6 @@ class ProjectService:
         scene = Scene(project_id=project_id, **kwargs)
         db.add(scene)
         await db.flush()
-        await db.refresh(scene)
         return scene
 
     @staticmethod
@@ -121,7 +119,6 @@ class ProjectService:
             if value is not None:
                 setattr(scene, key, value)
         await db.flush()
-        await db.refresh(scene)
         return scene
 
     @staticmethod
@@ -199,15 +196,14 @@ class ProjectService:
 
         Returns the Scene on success; raises 403/404 otherwise.
         """
-        result = await db.execute(select(Scene).where(Scene.id == scene_id))
+        result = await db.execute(
+            select(Scene).options(joinedload(Scene.project)).where(Scene.id == scene_id)
+        )
         scene = result.scalar_one_or_none()
         if scene is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Scene not found.")
 
-        project_result = await db.execute(
-            select(Project).where(Project.id == scene.project_id)
-        )
-        project = project_result.scalar_one_or_none()
+        project = scene.project
         if project is None or project.user_id != user.id:
             raise HTTPException(status.HTTP_403_FORBIDDEN, "Access denied.")
         return scene
