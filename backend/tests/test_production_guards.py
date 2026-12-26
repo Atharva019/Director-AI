@@ -238,6 +238,7 @@ def test_provider_scheme_is_normalized_to_asyncpg():
 
 def test_sync_url_normalizes_to_psycopg2_and_keeps_params():
     """Alembic runs sync and psycopg2 needs sslmode kept."""
+    from sqlalchemy import create_engine
     from db.database import prepare_sync_url
 
     for given in [
@@ -246,9 +247,12 @@ def test_sync_url_normalizes_to_psycopg2_and_keeps_params():
         "postgresql://u:p@ep-x.neon.tech/db?sslmode=require",
     ]:
         url = prepare_sync_url(given)
-        assert url.startswith("postgresql://"), given
+        assert url.startswith("postgresql+psycopg2://"), given
         assert "+asyncpg" not in url, given
         assert "sslmode=require" in url, given
+        engine = create_engine(url)
+        assert engine.dialect.driver == "psycopg2"
+        engine.dispose()
 
 
 def test_non_postgres_urls_are_untouched():

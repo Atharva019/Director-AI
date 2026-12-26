@@ -27,7 +27,7 @@ def normalize_pg_scheme(url: str, driver: str = "") -> str:
     it rewrites the scheme itself.
 
     driver="asyncpg" -> postgresql+asyncpg://…   (the app's async engine)
-    driver=""        -> postgresql://…           (Alembic, sync psycopg2)
+    driver="psycopg2" -> postgresql+psycopg2://… (Alembic, sync psycopg2)
     """
     parts = urlsplit(url)
     if not parts.scheme.startswith(("postgres", "postgresql")):
@@ -41,7 +41,7 @@ def normalize_pg_scheme(url: str, driver: str = "") -> str:
 
 def prepare_sync_url(url: str) -> str:
     """Alembic's URL: sync psycopg2, libpq query params left intact."""
-    return normalize_pg_scheme(url, driver="")
+    return normalize_pg_scheme(url, driver="psycopg2")
 
 
 def prepare_asyncpg_url(url: str) -> Tuple[str, Dict]:
